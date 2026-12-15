@@ -63,7 +63,7 @@ private struct MeetingChoiceView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 60)
 
-            Text("Started at \(meeting.start.formatted(date: .omitted, time: .shortened))")
+            Text("\(meeting.start > Date() ? "Starts" : "Started") at \(meeting.start.formatted(date: .omitted, time: .shortened))")
                 .font(.system(size: compact ? 16 : 20))
                 .foregroundColor(.white.opacity(0.7))
 

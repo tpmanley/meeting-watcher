@@ -41,6 +41,11 @@ final class AlertWindowController {
     private var watchdogTimer: Timer?
     private let watchdogInterval: TimeInterval = 15 * 60
     private var currentMeetingIDs: Set<String> = []
+    /// Joins clicked during the pre-start grace window, deferred until the
+    /// meeting's start time. Kept separate from the overlay's lifetime —
+    /// clicking Join still dismisses the overlay right away, the link just
+    /// opens later. Keyed by meeting ID so a second click doesn't double-open.
+    private var pendingJoinTimers: [String: Timer] = [:]
 
     func show(meetings: [CalendarMeeting], onResolved: @escaping () -> Void = {}) {
         guard !meetings.isEmpty else { return }
@@ -83,10 +88,8 @@ final class AlertWindowController {
             window.onEscape = resolve
             window.contentView = NSHostingView(rootView: AlertContentView(
                 meetings: meetings,
-                onJoin: { meeting in
-                    if let joinURL = meeting.joinURL {
-                        NSWorkspace.shared.open(joinURL)
-                    }
+                onJoin: { [weak self] meeting in
+                    self?.join(meeting)
                     resolve()
                 },
                 onDismissAll: resolve
@@ -100,6 +103,29 @@ final class AlertWindowController {
             logger.error("watchdog: alert for \(meetings.map(\.title), privacy: .public) still up after \(watchdogInterval)s, force-hiding (not marking as resolved) so it can re-alert")
             self?.dismiss()
         }
+    }
+
+    /// Opens the meeting's join link now if it has already started, otherwise
+    /// schedules it to open at the start time (the overlay goes up a minute
+    /// early, and joining early just leaves you sitting in a waiting room).
+    private func join(_ meeting: CalendarMeeting) {
+        guard let joinURL = meeting.joinURL else { return }
+        let delay = meeting.start.timeIntervalSinceNow
+        guard delay > 0 else {
+            logger.notice("join '\(meeting.title, privacy: .public)': opening now")
+            NSWorkspace.shared.open(joinURL)
+            return
+        }
+        logger.notice("join '\(meeting.title, privacy: .public)': deferring \(Int(delay))s until start")
+        pendingJoinTimers[meeting.id]?.invalidate()
+        let timer = Timer(fire: meeting.start, interval: 0, repeats: false) { [weak self] _ in
+            logger.notice("join '\(meeting.title, privacy: .public)': start time reached, opening")
+            NSWorkspace.shared.open(joinURL)
+            self?.pendingJoinTimers[meeting.id] = nil
+        }
+        // .common so it still fires on time while the status-bar menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        pendingJoinTimers[meeting.id] = timer
     }
 
     func dismiss() {

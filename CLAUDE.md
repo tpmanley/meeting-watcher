@@ -29,6 +29,20 @@ xcodebuild -project "Meeting Watcher.xcodeproj" -scheme "Meeting Watcher" test \
   -only-testing:"Meeting WatcherTests/Meeting_WatcherTests/example"
 ```
 
+On a machine without a "Mac Development" cert for the project's team (anything but the original
+work computer), the plain build/test commands fail with `No signing certificate "Mac Development"
+found`. Append ad-hoc signing overrides instead (same approach as `scripts/build-release.sh`); don't
+use `CODE_SIGNING_ALLOWED=NO`, since an unsigned app won't run on Apple Silicon and embedded Sparkle
+may fail to load:
+
+```bash
+xcodebuild -project "Meeting Watcher.xcodeproj" -scheme "Meeting Watcher" -configuration Debug build \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
+```
+
+A build with a different signature than the one that saved the Google token may prompt for
+Keychain access or need "Connect Google Calendar" again.
+
 Tests use the **Swift Testing** framework (`import Testing`, `@Test`, `#expect`), not XCTest —
 new tests should follow that style.
 

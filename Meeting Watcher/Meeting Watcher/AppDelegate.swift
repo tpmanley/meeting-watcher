@@ -18,6 +18,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastCalendarFetch: Date = .distantPast
     private var currentlyAlertingMeetingIDs: Set<String> = []
     private var dismissedMeetingIDs: Set<String> = []
+    /// If a Zoom call ends within this long after a stood-down meeting's
+    /// start, assume it was the previous meeting overrunning.
+    private static let overrunGrace: TimeInterval = 5 * 60
     private var attendedMeetingIDs: Set<String> = []
     private var lastRenderedPastMeetingIDs: Set<String> = []
     private var calendarErrorMessage: String?
@@ -257,10 +260,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 // re-alert below — the call ending isn't "never joined."
                 attendedMeetingIDs.insert(meeting.id)
             } else if attendedMeetingIDs.remove(meeting.id) != nil {
-                // Was in a Zoom call for this meeting and the call just
-                // ended (e.g. left early) — treat it as already handled
-                // rather than prompting to join a meeting we just left.
-                dismissedMeetingIDs.insert(meeting.id)
+                if now.timeIntervalSince(meeting.start) < Self.overrunGrace {
+                    // The call ended right after this meeting started, so it
+                    // was almost certainly the previous meeting running over,
+                    // not this one — we never joined it. Alert.
+                    logger.notice("evaluateState: call ended \(Int(now.timeIntervalSince(meeting.start)))s after '\(meeting.title, privacy: .public)' started; treating as previous meeting's overrun, alerting")
+                    toAlert.append(meeting)
+                } else {
+                    // Was in a Zoom call for this meeting and the call just
+                    // ended (e.g. left early) — treat it as already handled
+                    // rather than prompting to join a meeting we just left.
+                    dismissedMeetingIDs.insert(meeting.id)
+                }
             } else {
                 toAlert.append(meeting)
             }

@@ -3,13 +3,13 @@
     <channel>
         <title>Meeting Watcher</title>
         <item>
-            <title>1.11</title>
-            <pubDate>Tue, 15 Dec 2026 13:44:06 -0600</pubDate>
-            <sparkle:version>1.11</sparkle:version>
-            <sparkle:shortVersionString>1.11</sparkle:shortVersionString>
+            <title>1.12</title>
+            <pubDate>Wed, 16 Dec 2026 16:19:48 -0600</pubDate>
+            <sparkle:version>1.12</sparkle:version>
+            <sparkle:shortVersionString>1.12</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.4</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/tpmanley/meeting-watcher/releases/download/v1.11/Meeting-Watcher-1.11.zip" length="1208761" type="application/octet-stream" sparkle:edSignature="x8V8yOg8gZu/0iu2VHdXYejp4L/PBwHzgOj++8rqQf553LX3eZkwTI5JXAuo1Fv8QO18Ff7+Z/5IhHKklhIiDg=="/>
+            <enclosure url="https://github.com/tpmanley/meeting-watcher/releases/download/v1.12/Meeting-Watcher-1.12.zip" length="1221938" type="application/octet-stream" sparkle:edSignature="oGkNw1k+5kN9lFuK4L8JVfAnged5n+0sziQMi5lTb4xGWorHXHvgGR7i9fW8S4TPclSkPTiDrmruU3wqLsmpDw=="/>
         </item>
     </channel>
 </rss>

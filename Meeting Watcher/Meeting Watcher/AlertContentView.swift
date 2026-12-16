@@ -3,6 +3,8 @@ import SwiftUI
 struct AlertContentView: View {
     let meetings: [CalendarMeeting]
     let onJoin: (CalendarMeeting) -> Void
+    let onSnooze: (CalendarMeeting) -> Void
+    let onDismiss: (CalendarMeeting) -> Void
     let onDismissAll: () -> Void
 
     @State private var pulse = false
@@ -25,23 +27,31 @@ struct AlertContentView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
                     ForEach(meetings) { meeting in
-                        MeetingChoiceView(meeting: meeting, compact: isMultiple, onJoin: { onJoin(meeting) })
+                        MeetingChoiceView(
+                            meeting: meeting,
+                            compact: isMultiple,
+                            onJoin: { onJoin(meeting) },
+                            onSnooze: { onSnooze(meeting) },
+                            onDismiss: { onDismiss(meeting) }
+                        )
                     }
                 }
                 .padding(.vertical, 8)
             }
             .frame(maxHeight: 560)
 
-            Button(action: onDismissAll) {
-                Text(isMultiple ? "Dismiss All" : "Dismiss")
-                    .font(.system(size: 20, weight: .semibold))
-                    .padding(.horizontal, 32)
-                    .padding(.vertical, 16)
-                    .background(Color.white.opacity(0.15))
-                    .foregroundColor(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            if isMultiple {
+                Button(action: onDismissAll) {
+                    Text("Dismiss All")
+                        .font(.system(size: 20, weight: .semibold))
+                        .padding(.horizontal, 32)
+                        .padding(.vertical, 16)
+                        .background(Color.white.opacity(0.15))
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -54,6 +64,8 @@ private struct MeetingChoiceView: View {
     let meeting: CalendarMeeting
     let compact: Bool
     let onJoin: () -> Void
+    let onSnooze: () -> Void
+    let onDismiss: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
@@ -85,6 +97,24 @@ private struct MeetingChoiceView: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            HStack(spacing: 16) {
+                secondaryButton("Remind me in 2 min", action: onSnooze)
+                secondaryButton("Dismiss", action: onDismiss)
+            }
         }
+    }
+
+    private func secondaryButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: compact ? 16 : 20, weight: .semibold))
+                .padding(.horizontal, compact ? 20 : 28)
+                .padding(.vertical, compact ? 10 : 14)
+                .background(Color.white.opacity(0.15))
+                .foregroundColor(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
     }
 }

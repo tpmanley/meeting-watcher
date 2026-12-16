@@ -21,6 +21,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// If a Zoom call ends within this long after a stood-down meeting's
     /// start, assume it was the previous meeting overrunning.
     private static let overrunGrace: TimeInterval = 5 * 60
+    /// Meetings the user asked to be reminded about; alert again once the date passes.
+    private var snoozedUntil: [String: Date] = [:]
+    private static let snoozeDuration: TimeInterval = 2 * 60
     private var attendedMeetingIDs: Set<String> = []
     private var lastRenderedPastMeetingIDs: Set<String> = []
     private var calendarErrorMessage: String?
@@ -96,6 +99,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     title += " (alerting)"
                 } else if dismissedMeetingIDs.contains(meeting.id) {
                     title += " (dismissed)"
+                } else if let until = snoozedUntil[meeting.id], until > now {
+                    title += " (snoozed)"
                 } else if meeting.isDeclined {
                     title += " (declined)"
                 } else if hasEnded {
@@ -250,6 +255,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         var toAlert: [CalendarMeeting] = []
         for meeting in activeMeetings {
             guard !dismissedMeetingIDs.contains(meeting.id) else { continue }
+            if let until = snoozedUntil[meeting.id] {
+                if until > now { continue }
+                snoozedUntil[meeting.id] = nil
+                logger.notice("snooze expired for '\(meeting.title, privacy: .public)', alerting again")
+            }
             guard meeting.provider.canDetectJoinState else {
                 toAlert.append(meeting)
                 continue
@@ -284,18 +294,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // Alert on the whole batch together (re-showing is harmless if
-        // already showing — show() no-ops when a window is already up).
-        // Resolving any one of them (join or dismiss-all) dismisses the
-        // rest of the batch too, since you can only be in one meeting.
+        // already showing — show() only rebinds when the set changes).
+        // Each meeting is resolved individually via handleAlertAction; the
+        // overlay closes once none are left to alert on.
         let newIDs = Set(toAlert.map(\.id))
         let wasAlertingSameSet = currentlyAlertingMeetingIDs == newIDs
         currentlyAlertingMeetingIDs = newIDs
-        alertController.show(meetings: toAlert) { [weak self] in
-            self?.dismissedMeetingIDs.formUnion(newIDs)
-            self?.currentlyAlertingMeetingIDs = []
-            self?.rebuildMenu()
+        alertController.show(meetings: toAlert) { [weak self] action in
+            self?.handleAlertAction(action)
         }
         if !wasAlertingSameSet { rebuildMenu() }
+    }
+
+    private func handleAlertAction(_ action: AlertAction) {
+        let shown = currentlyAlertingMeetingIDs
+        let snoozeDate = Date().addingTimeInterval(Self.snoozeDuration)
+        switch action {
+        case .join(let meeting):
+            logger.notice("alert action: join '\(meeting.title, privacy: .public)'")
+            dismissedMeetingIDs.insert(meeting.id)
+        case .snooze(let meeting):
+            logger.notice("alert action: snooze '\(meeting.title, privacy: .public)' for \(Int(Self.snoozeDuration))s")
+            snoozedUntil[meeting.id] = snoozeDate
+        case .dismiss(let meeting):
+            logger.notice("alert action: dismiss '\(meeting.title, privacy: .public)'")
+            dismissedMeetingIDs.insert(meeting.id)
+        case .dismissAll:
+            logger.notice("alert action: dismiss all \(shown.count) shown")
+            dismissedMeetingIDs.formUnion(shown)
+        case .escape:
+            logger.notice("alert action: escape, snoozing all \(shown.count) shown for \(Int(Self.snoozeDuration))s")
+            for id in shown { snoozedUntil[id] = snoozeDate }
+        }
+        rebuildMenu()
+        evaluateState()
     }
 
     private func dismissAlert() {

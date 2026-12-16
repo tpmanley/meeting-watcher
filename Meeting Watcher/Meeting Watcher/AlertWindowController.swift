@@ -10,6 +10,18 @@ private let logger = Logger(subsystem: "com.tommanley.meetingwatcher", category:
 /// is contending for focus when it appears — the buttons stop responding to
 /// clicks and there's no keyboard escape hatch. Overriding both plus adding
 /// an Escape handler here makes the overlay always interactable.
+/// What the user did on the overlay. The controller only reports it;
+/// `AppDelegate` owns the resulting dismissed/snoozed state and re-evaluates.
+enum AlertAction {
+    case join(CalendarMeeting)
+    case snooze(CalendarMeeting)
+    case dismiss(CalendarMeeting)
+    case dismissAll
+    /// Escape: snoozes everything shown rather than silently dismissing it,
+    /// since it's easy to hit by accident while the overlay grabs focus.
+    case escape
+}
+
 private final class AlertOverlayWindow: NSWindow {
     var onEscape: (() -> Void)?
 
@@ -47,7 +59,7 @@ final class AlertWindowController {
     /// opens later. Keyed by meeting ID so a second click doesn't double-open.
     private var pendingJoinTimers: [String: Timer] = [:]
 
-    func show(meetings: [CalendarMeeting], onResolved: @escaping () -> Void = {}) {
+    func show(meetings: [CalendarMeeting], onAction: @escaping (AlertAction) -> Void) {
         guard !meetings.isEmpty else { return }
 
         // evaluateState calls this every ~20s with the full current
@@ -59,11 +71,6 @@ final class AlertWindowController {
         let newIDs = Set(meetings.map(\.id))
         guard windows.isEmpty || newIDs != currentMeetingIDs else { return }
         currentMeetingIDs = newIDs
-
-        let resolve: () -> Void = { [weak self] in
-            onResolved()
-            self?.dismiss()
-        }
 
         if windows.isEmpty {
             for screen in NSScreen.screens {
@@ -85,14 +92,16 @@ final class AlertWindowController {
         }
 
         for window in windows {
-            window.onEscape = resolve
+            window.onEscape = { onAction(.escape) }
             window.contentView = NSHostingView(rootView: AlertContentView(
                 meetings: meetings,
                 onJoin: { [weak self] meeting in
                     self?.join(meeting)
-                    resolve()
+                    onAction(.join(meeting))
                 },
-                onDismissAll: resolve
+                onSnooze: { onAction(.snooze($0)) },
+                onDismiss: { onAction(.dismiss($0)) },
+                onDismissAll: { onAction(.dismissAll) }
             ))
             window.makeKeyAndOrderFront(nil)
         }

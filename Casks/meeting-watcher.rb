@@ -1,6 +1,6 @@
 cask "meeting-watcher" do
-  version "1.12"
-  sha256 "d5ca762d25f49efa8535fc76066986f04f4ee9d5476c5d22e54b156c51bbd66d"
+  version "1.13"
+  sha256 "d09125fc0fcd6120132bfbeac836d25694078c5b90710b708280b62ddfa7d930"
 
   # Update this to wherever the built zip actually lives — a GitHub Release
   # is the easiest option. Run scripts/build-release.sh to produce the zip

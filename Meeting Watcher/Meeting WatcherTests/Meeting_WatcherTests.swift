@@ -29,4 +29,47 @@ struct Meeting_WatcherTests {
         #expect(url?.absoluteString == "https://us02web.zoom.us/j/1234567890?pwd=abc%3D%3D+def#success")
     }
 
+    private func failingTracker(_ kind: CalendarFailureTracker.Kind, since start: Date) -> CalendarFailureTracker {
+        var tracker = CalendarFailureTracker()
+        for minute in 0...5 {
+            tracker.recordFailure(kind, at: start.addingTimeInterval(Double(minute) * 60))
+        }
+        return tracker
+    }
+
+    @Test func alertsOnlyOnceFailurePersists() {
+        let start = Date(timeIntervalSince1970: 0)
+        var tracker = CalendarFailureTracker()
+        tracker.recordFailure(.other, at: start)
+        // One old failure isn't enough, and neither are several quick ones.
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(3600)) == nil)
+        tracker.recordFailure(.other, at: start)
+        tracker.recordFailure(.other, at: start)
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(299)) == nil)
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(300)) == .other)
+        tracker.restartCount()
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(300)) == nil)
+    }
+
+    @Test func snoozedFailureAlertsAgainLater() {
+        let start = Date(timeIntervalSince1970: 0)
+        var tracker = failingTracker(.authExpired, since: start)
+        tracker.snooze(until: start.addingTimeInterval(3600))
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(3599)) == nil)
+        #expect(tracker.kindToAlert(at: start.addingTimeInterval(3600)) == .authExpired)
+    }
+
+    @Test func dismissalLastsUntilRecoveryOrADifferentKind() {
+        let start = Date(timeIntervalSince1970: 0)
+        let later = start.addingTimeInterval(3600)
+        var tracker = failingTracker(.other, since: start)
+        tracker.dismiss()
+        tracker.restartCount()
+        for _ in 0..<3 { tracker.recordFailure(.other, at: start) }
+        #expect(tracker.kindToAlert(at: later) == nil)
+        tracker.recordFailure(.authExpired, at: start)
+        #expect(tracker.kindToAlert(at: later) == .authExpired)
+        tracker.recordSuccess()
+        #expect(tracker.dismissedKind == nil)
+    }
 }

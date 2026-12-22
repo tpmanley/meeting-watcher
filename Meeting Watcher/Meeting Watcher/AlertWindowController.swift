@@ -4,12 +4,6 @@ import os
 
 private let logger = Logger(subsystem: "com.tommanley.meetingwatcher", category: "AlertWindowController")
 
-/// Plain `NSWindow` defaults `canBecomeKey`/`canBecomeMain` to `false` for a
-/// borderless style mask, which can leave the overlay unable to take key
-/// status if something else (a system dialog, another high-level overlay)
-/// is contending for focus when it appears — the buttons stop responding to
-/// clicks and there's no keyboard escape hatch. Overriding both plus adding
-/// an Escape handler here makes the overlay always interactable.
 /// What the user did on the overlay. The controller only reports it;
 /// `AppDelegate` owns the resulting dismissed/snoozed state and re-evaluates.
 enum AlertAction {
@@ -22,8 +16,32 @@ enum AlertAction {
     case escape
 }
 
-private final class AlertOverlayWindow: NSWindow {
+/// Plain `NSWindow` defaults `canBecomeKey`/`canBecomeMain` to `false` for a
+/// borderless style mask, which can leave the overlay unable to take key
+/// status if something else (a system dialog, another high-level overlay)
+/// is contending for focus when it appears — the buttons stop responding to
+/// clicks and there's no keyboard escape hatch. Overriding both plus adding
+/// an Escape handler here makes the overlay always interactable.
+final class AlertOverlayWindow: NSWindow {
     var onEscape: (() -> Void)?
+
+    static func makeForAllScreens() -> [AlertOverlayWindow] {
+        NSScreen.screens.map { screen in
+            let window = AlertOverlayWindow(
+                contentRect: screen.frame,
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false,
+                screen: screen
+            )
+            window.level = .screenSaver
+            window.isOpaque = false
+            window.backgroundColor = NSColor.black.withAlphaComponent(0.85)
+            window.ignoresMouseEvents = false
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            return window
+        }
+    }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -73,21 +91,7 @@ final class AlertWindowController {
         currentMeetingIDs = newIDs
 
         if windows.isEmpty {
-            for screen in NSScreen.screens {
-                let window = AlertOverlayWindow(
-                    contentRect: screen.frame,
-                    styleMask: [.borderless],
-                    backing: .buffered,
-                    defer: false,
-                    screen: screen
-                )
-                window.level = .screenSaver
-                window.isOpaque = false
-                window.backgroundColor = NSColor.black.withAlphaComponent(0.85)
-                window.ignoresMouseEvents = false
-                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-                windows.append(window)
-            }
+            windows = AlertOverlayWindow.makeForAllScreens()
             NSApp.activate(ignoringOtherApps: true)
         }
 
@@ -146,4 +150,58 @@ final class AlertWindowController {
     }
 
     var isShowing: Bool { !windows.isEmpty }
+}
+
+enum FailureAlertAction {
+    case fix
+    case remindLater
+    case dismiss
+}
+
+/// The full-screen warning for a calendar failure that hasn't cleared.
+final class FailureAlertController {
+    private var windows: [AlertOverlayWindow] = []
+    private var shown: (CalendarFailureTracker.Kind, String)?
+    /// Same failsafe as the meeting overlay: don't stay up forever if it gets
+    /// stuck unresponsive. The next poll shows it again.
+    private var watchdogTimer: Timer?
+
+    func show(kind: CalendarFailureTracker.Kind, errorMessage: String,
+              onAction: @escaping (FailureAlertAction) -> Void) {
+        // Called every ~20s; only rebuild when the content changes.
+        if let shown, shown == (kind, errorMessage) { return }
+        shown = (kind, errorMessage)
+
+        if windows.isEmpty {
+            logger.notice("showing calendar failure alert: \(errorMessage, privacy: .public)")
+            windows = AlertOverlayWindow.makeForAllScreens()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        for window in windows {
+            // Easy to hit by accident, so never a permanent dismissal.
+            window.onEscape = { onAction(.remindLater) }
+            window.contentView = NSHostingView(rootView: FailureAlertView(
+                kind: kind,
+                errorMessage: errorMessage,
+                onFix: { onAction(.fix) },
+                onRemindLater: { onAction(.remindLater) },
+                onDismiss: { onAction(.dismiss) }
+            ))
+            window.makeKeyAndOrderFront(nil)
+        }
+
+        watchdogTimer?.invalidate()
+        watchdogTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: false) { [weak self] _ in
+            logger.error("watchdog: force-hiding calendar failure alert")
+            self?.dismiss()
+        }
+    }
+
+    func dismiss() {
+        watchdogTimer?.invalidate()
+        watchdogTimer = nil
+        windows.forEach { $0.orderOut(nil) }
+        windows.removeAll()
+        shown = nil
+    }
 }

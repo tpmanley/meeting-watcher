@@ -28,6 +28,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastRenderedPastMeetingIDs: Set<String> = []
     private var calendarErrorMessage: String?
     private var isFetchingCalendar = false
+    private let failureAlertController = FailureAlertController()
+    private static let dismissedFailureKey = "dismissedCalendarFailure"
+    private var failureTracker = CalendarFailureTracker(
+        dismissedKind: UserDefaults.standard.string(forKey: AppDelegate.dismissedFailureKey)
+            .flatMap(CalendarFailureTracker.Kind.init(rawValue:)))
+    private static let failureSnoozeDuration: TimeInterval = 60 * 60
+    /// Quiet period after "Reconnect"/"Try Again", so a cancelled sign-in or
+    /// failed retry brings the warning back soon.
+    private static let failureFixDuration: TimeInterval = 5 * 60
 
     static func main() {
         let app = NSApplication.shared
@@ -39,6 +48,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupStatusItem()
+        // Failures from before or during sleep don't count: the network often
+        // takes a moment to come back after waking.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
         startPolling()
     }
 
@@ -73,13 +86,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func rebuildMenu() {
         updateStatusIcon()
         let menu = NSMenu()
-        menu.addItem(withTitle: calendarService.isSignedIn ? "Connected to Google Calendar" : "Connect Google Calendar",
-                     action: #selector(connectCalendar), keyEquivalent: "")
+        // `invalid_grant` means the refresh token is dead, so only signing in
+        // again will help. It's still in the Keychain (`isSignedIn` stays
+        // true), so without this the menu would also claim to be connected.
+        if let calendarErrorMessage, CalendarFailureTracker.Kind(errorMessage: calendarErrorMessage) == .authExpired {
+            let disconnectedItem = menu.addItem(withTitle: "⚠️ Disconnected from Google Calendar (token expired)",
+                                                action: #selector(connectCalendar), keyEquivalent: "")
+            disconnectedItem.toolTip = "Click to reconnect"
+        } else {
+            menu.addItem(withTitle: calendarService.isSignedIn ? "Connected to Google Calendar" : "Connect Google Calendar",
+                         action: #selector(connectCalendar), keyEquivalent: "")
 
-        if let calendarErrorMessage {
-            menu.addItem(withTitle: "⚠️ Calendar error", action: nil, keyEquivalent: "").isEnabled = false
-            let detailItem = menu.addItem(withTitle: "  \(calendarErrorMessage)", action: #selector(manualCheck), keyEquivalent: "")
-            detailItem.toolTip = calendarErrorMessage
+            if let calendarErrorMessage {
+                menu.addItem(withTitle: "⚠️ Calendar error", action: nil, keyEquivalent: "").isEnabled = false
+                let detailItem = menu.addItem(withTitle: "  \(calendarErrorMessage)", action: #selector(manualCheck), keyEquivalent: "")
+                detailItem.toolTip = calendarErrorMessage
+            }
         }
         menu.addItem(.separator())
 
@@ -218,16 +240,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 logger.notice("fetchCalendar: \(meetings.count) meeting(s) today: \(meetings.map { "\($0.title) [\($0.start)–\($0.end)]" }, privacy: .public)")
                 self?.todaysMeetings = meetings
                 self?.calendarErrorMessage = nil
+                self?.failureTracker.recordSuccess()
+                self?.saveDismissedFailure()
             case .failure(let error):
                 let message = error.localizedDescription
                 logger.error("Calendar fetch failed: \(message, privacy: .public)")
                 self?.calendarErrorMessage = message
+                self?.failureTracker.recordFailure(.init(errorMessage: message), at: Date())
             }
             self?.rebuildMenu()
+            self?.updateFailureAlert()
         }
     }
 
     private func evaluateState() {
+        evaluateMeetings()
+        updateFailureAlert()
+    }
+
+    private func evaluateMeetings() {
         let now = Date()
 
         // Cross out meetings in the menu as soon as their end time passes,
@@ -328,6 +359,52 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         rebuildMenu()
         evaluateState()
+    }
+
+    /// Shows or hides the persistent-failure warning. A meeting alert takes
+    /// priority; the warning comes back once it's gone.
+    private func updateFailureAlert() {
+        guard currentlyAlertingMeetingIDs.isEmpty,
+              let message = calendarErrorMessage,
+              let kind = failureTracker.kindToAlert(at: Date()) else {
+            failureAlertController.dismiss()
+            return
+        }
+        failureAlertController.show(kind: kind, errorMessage: message) { [weak self] action in
+            self?.handleFailureAction(action, kind: kind)
+        }
+    }
+
+    private func handleFailureAction(_ action: FailureAlertAction, kind: CalendarFailureTracker.Kind) {
+        logger.notice("failure alert action: \(String(describing: action), privacy: .public)")
+        switch action {
+        case .fix:
+            failureTracker.snooze(until: Date().addingTimeInterval(Self.failureFixDuration))
+        case .remindLater:
+            failureTracker.snooze(until: Date().addingTimeInterval(Self.failureSnoozeDuration))
+        case .dismiss:
+            failureTracker.dismiss()
+            saveDismissedFailure()
+        }
+        // Hide first: the overlay would otherwise cover the sign-in window.
+        updateFailureAlert()
+        if action == .fix {
+            if kind == .authExpired {
+                connectCalendar()
+            } else {
+                fetchCalendar()
+            }
+        }
+    }
+
+    private func saveDismissedFailure() {
+        UserDefaults.standard.set(failureTracker.dismissedKind?.rawValue, forKey: Self.dismissedFailureKey)
+    }
+
+    @objc private func didWake() {
+        logger.notice("didWake: restarting calendar failure count")
+        failureTracker.restartCount()
+        updateFailureAlert()
     }
 
     private func dismissAlert() {

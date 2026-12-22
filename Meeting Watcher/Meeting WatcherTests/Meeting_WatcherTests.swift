@@ -72,4 +72,19 @@ struct Meeting_WatcherTests {
         tracker.recordSuccess()
         #expect(tracker.dismissedKind == nil)
     }
+
+    @Test func cachedMeetingsSurviveReloadUntilTheDayIsOver() throws {
+        let suite = "MeetingCacheTests"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date()
+        let meeting = CalendarMeeting(
+            id: "1", title: "Standup", start: now, end: now.addingTimeInterval(1800),
+            joinURL: URL(string: "https://zoom.us/j/1"), provider: .zoom, isDeclined: false, room: nil)
+
+        MeetingCache(defaults: defaults).save([meeting])
+
+        #expect(MeetingCache(defaults: defaults).load(now: now) == [meeting])
+        #expect(MeetingCache(defaults: defaults).load(now: now.addingTimeInterval(2 * 86400)).isEmpty)
+    }
 }

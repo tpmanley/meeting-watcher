@@ -4,7 +4,7 @@ import Foundation
 /// tells `AppDelegate` whether it's worth consulting `ZoomProcessMonitor` at
 /// all — that only recognizes Zoom's call process, so for providers where we
 /// have no way to tell "have they actually joined?" we just always alert.
-enum MeetingProvider: Equatable {
+enum MeetingProvider: String, Codable, Equatable {
     case zoom
     case knoxMeeting
     /// Some other join link (Google Meet, Teams, a plain webpage, etc.)
@@ -28,7 +28,7 @@ enum MeetingProvider: Equatable {
     }
 }
 
-struct CalendarMeeting: Identifiable, Equatable {
+struct CalendarMeeting: Identifiable, Equatable, Codable {
     let id: String
     let title: String
     let start: Date

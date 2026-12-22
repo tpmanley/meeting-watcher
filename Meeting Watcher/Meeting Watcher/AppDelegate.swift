@@ -14,6 +14,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
     private var pollTimer: Timer?
 
+    private let meetingCache = MeetingCache()
     private var todaysMeetings: [CalendarMeeting] = []
     private var lastCalendarFetch: Date = .distantPast
     private var currentlyAlertingMeetingIDs: Set<String> = []
@@ -47,6 +48,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        todaysMeetings = meetingCache.load()
         setupStatusItem()
         // Failures from before or during sleep don't count: the network often
         // takes a moment to come back after waking.
@@ -239,6 +241,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             case .success(let meetings):
                 logger.notice("fetchCalendar: \(meetings.count) meeting(s) today: \(meetings.map { "\($0.title) [\($0.start)–\($0.end)]" }, privacy: .public)")
                 self?.todaysMeetings = meetings
+                self?.meetingCache.save(meetings)
                 self?.calendarErrorMessage = nil
                 self?.failureTracker.recordSuccess()
                 self?.saveDismissedFailure()

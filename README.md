@@ -167,6 +167,8 @@ What to look for:
   minutes (the count restarts when the Mac wakes). You can reconnect or
   retry, be reminded in an hour (also what Escape does), or dismiss it
   until the calendar next works again.
+- Meetings already fetched keep alerting in the meantime, including after
+  an app restart. Changes made to the calendar since aren't picked up.
 
 The menu itself (click the menu bar icon) also lists today's detected
 meetings and the last time the calendar was checked, so you don't
